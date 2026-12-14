@@ -1,15 +1,9 @@
 # ---- Build stage ----
-FROM oven/bun:1 AS build
+# Bun selects native optional dependencies by libc. Match the Alpine runtime.
+FROM oven/bun:1-alpine AS build
 
 WORKDIR /app
 COPY package.json bun.lock* ./
-# --ignore-scripts: skip the package's postinstall (which runs
-# claude-code/install.cjs and downloads a platform-native binary). The
-# build stage runs on debian/glibc; the runtime stage runs on alpine/musl.
-# A binary downloaded for glibc cannot exec on musl (different dynamic
-# loader paths) — yields ENOENT despite the file being present. The
-# install is performed in the runtime stage instead so it matches the
-# runtime libc.
 RUN --mount=type=cache,target=/root/.bun \
     bun install --ignore-scripts
 
@@ -49,10 +43,7 @@ COPY --from=build --chown=claude:claude /app/dist ./dist
 COPY --from=build --chown=claude:claude /app/plugin ./plugin
 COPY --from=build --chown=claude:claude /app/package.json ./
 
-# Run claude-code's install.cjs in the runtime stage so the native binary
-# matches the runtime libc (alpine/musl). The script is a no-op if the
-# binary at bin/claude.exe is already correct for this platform; on a
-# fresh build it replaces the 500-byte stub with the real binary.
+# Link the native Claude binary with Node in the runtime image.
 RUN node /app/node_modules/@anthropic-ai/claude-code/install.cjs
 
 # Make the installed binary visible on PATH as `claude` so PATH-based
